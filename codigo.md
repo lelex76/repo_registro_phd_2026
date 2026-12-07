@@ -185,6 +185,8 @@ args = parser.parse_args()
 sonifier.start()
 master_gain = 0.0
 frame = 0
+gng_contador = 0
+gng_snapshot = None
 
 print("Iniciando bucle principal...")
 try:
@@ -199,7 +201,49 @@ try:
 
         area = float(features[0])
         touching = area > 0.03
+        # Salvaguarda: si los sensores detectan contacto, forzamos touching=True
+        if np.sum(tactile) > 0:
+            touching = True
+
+        # --- ACTUALIZACIÓN GNG PARA REGISTRO NIME ---
+        if touching:
+            gng_params = np.array([
+                0.3 + 0.4 * area,
+                0.2 + 0.6 * min(1.0, float(features[2]) * 4),
+                0.3 + 0.5 * min(1.0, area * 2),
+                0.3 + 0.5 * area,
+                0.2 + 0.6 * min(1.0, float(features[9])),
+                0.5,
+                float(features[1]),
+                min(1.0, area * 1.5),
+            ], dtype=np.float32)
+
+            gng.add_or_update(z_gesto, gng_params)
+
+            # Captura al alcanzar el primer umbral de insercion (frame_count=150)
+            if gng.frame_count == 150 and gng_snapshot is None:
+                gng_snapshot = {
+                    "actualizaciones": gng_contador + 1,
+                    "nodos": [
+                        (i, node.pos.copy(), node.visits, node.error,
+                         node.params.copy())
+                        for i, node in enumerate(gng.nodes)
+                    ],
+                    "aristas": [
+                        (i, j, age)
+                        for i, node in enumerate(gng.nodes)
+                        for j, age in node.edges.items()
+                        if i < j
+                    ],
+                }
+
+            _, gng_current_idx, _ = gng.query(z_gesto, k=2)
+            gng_contador += 1
+        else:
+            gng_current_idx = -1
         contacts = contact_tracker.match(detect_contacts(tactile))
+        if len(tactile) > 0 and np.sum(tactile) > 0:
+            print(f"DEBUG: tactile={np.sum(tactile)}, contacts={len(contacts)}, feats_list={len(feats_list) if 'feats_list' in locals() else 'N/A'}")
         feats_list, g, extra_feats = contact_features(contacts, LOOP_DT)
         n_c = len(contacts)
 
@@ -213,6 +257,7 @@ try:
 
         z_wav_state = np.tanh(z_gesto * 2.5).astype(np.float32)
         if touching:
+            # Caos más agresivo para forzar la mezcla de más WAVs
             z_wav_state += np.random.normal(0, 0.25, 3).astype(np.float32)
         if not hasattr(sonifier, '_z_wav_last') or sonifier._z_wav_last is None: sonifier._z_wav_last = z_wav_state.copy()
         if np.linalg.norm(z_wav_state) > 0.05: sonifier._z_wav_last = z_wav_state.copy()
@@ -221,21 +266,29 @@ try:
         gesto_suave = np.zeros(20, dtype=np.float32)
         if touching and feats_list:
             feats_avg = np.mean(feats_list, axis=0)
+            
+            # === CONSTRUCCIÓN DEL VECTOR 20D (FIEL A LA TABLA 1) ===
             gesto_20d = np.zeros(20, dtype=np.float32)
+            # 1-6: Principales
             gesto_20d[0:6] = feats_avg
+            # 7-9: Complementarias (onset, stability, a_var)
             extra_avg = np.mean(extra_feats, axis=0) if extra_feats is not None and len(extra_feats) > 0 else np.array([0.5, 0.5, 0.0], dtype=np.float32)
             gesto_20d[6:9] = extra_avg
-            gesto_20d[9] = float(feats_avg[0])
-            gesto_20d[10] = float(feats_avg[0])
-            gesto_20d[11] = float(feats_avg[1])
-            gesto_20d[12] = 1.0 - abs(feats_avg[0] - 0.5) * 2.0
-            gesto_20d[13] = float(len(feats_list)) / 4.0
-            gesto_20d[14] = 1.0 - float(feats_avg[2])
-            gesto_20d[15] = float(feats_avg[2])
-            gesto_20d[16] = float(feats_avg[1])
-            gesto_20d[17] = float(feats_avg[1])
-            gesto_20d[18] = float(feats_avg[0])
-            gesto_20d[19] = 1.0 - abs(feats_avg[0] - 0.5) * 2.0
+            
+            # 10-20: Derivadas y repetidas (Exactamente como en el texto)
+            gesto_20d[9] = float(feats_avg[0])  # 10: Posición
+            gesto_20d[10] = float(feats_avg[0]) # 11: Posición
+            gesto_20d[11] = float(feats_avg[1]) # 12: Ancho
+            gesto_20d[12] = 1.0 - abs(feats_avg[0] - 0.5) * 2.0 # 13: Transformación
+            gesto_20d[13] = float(len(feats_list)) / 4.0 # 14: Cantidad contactos
+            gesto_20d[14] = 1.0 - float(feats_avg[2]) # 15: Inverso velocidad
+            gesto_20d[15] = float(feats_avg[2]) # 16: Velocidad
+            gesto_20d[16] = float(feats_avg[1]) # 17: Ancho
+            gesto_20d[17] = float(feats_avg[1]) # 18: Ancho
+            gesto_20d[18] = float(feats_avg[0]) # 19: Posición
+            gesto_20d[19] = 1.0 - abs(feats_avg[0] - 0.5) * 2.0 # 20: Transformación
+            
+            # Normalizar de [0, 1] a [-1, 1] (como dice la nota del artículo)
             gesto_20d = 2.0 * np.clip(gesto_20d, 0.0, 1.0) - 1.0
 
             global _z_gesto_prev
@@ -257,13 +310,15 @@ try:
         gate_safe = master_gain if np.linalg.norm(z_wav_state) >= 0.05 else 0.0
         sonifier.set_gesture(z_wav_state, gate=gate_safe, rate=rate, gesture=gesto_suave, pressure=pressure_avg, velocity=velocity_avg)
 
+        # --- VISUALIZADOR (ESTRELLA ÚNICA Y RECORRIDO) ---
         for event in pygame.event.get():
             if event.type == pygame.QUIT: raise KeyboardInterrupt
             
         screen.fill((0, 0, 8))
         width, height = screen.get_width(), screen.get_height()
         cx, cy = width // 2, height // 2
-        mr = int(min(width, height) * 0.60)
+        mr = int(min(width, height) * 0.60) # Estrella grande
+        
         rotacion = (z_wav_state[0] + z_wav_state[1]) * np.pi
         
         if touching:
@@ -303,6 +358,84 @@ try:
 except KeyboardInterrupt:
     print("\nDeteniendo...")
 finally:
+    # --- REGISTRO GNG PARA FIGURA 4 NIME ---
+    import csv
+
+    try:
+        final_nodes = [
+            (i, node.pos.copy(), node.visits, node.error, node.params.copy())
+            for i, node in enumerate(gng.nodes)
+        ]
+        final_edges = [
+            (i, j, age)
+            for i, node in enumerate(gng.nodes)
+            for j, age in node.edges.items()
+            if i < j
+        ]
+
+        # Se conservan los archivos del estado final
+        with open("gng_nodos.csv", "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow([
+                "id", "x", "y", "z", "visitas", "error",
+                *[f"param_{i+1}" for i in range(8)]
+            ])
+            for i, pos, visits, error, params in final_nodes:
+                writer.writerow([i, *pos.tolist(), visits, error, *params.tolist()])
+
+        with open("gng_aristas.csv", "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["origen", "destino", "edad"])
+            writer.writerows(final_edges)
+
+        # Estados disponibles para comparar la evolucion
+        states = []
+        if gng_snapshot is not None:
+            states.append(("umbral_150", gng_snapshot))
+        states.append(("final", {
+            "actualizaciones": gng_contador,
+            "nodos": final_nodes,
+            "aristas": final_edges,
+        }))
+
+        with open("gng_evolucion.csv", "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["estado", "actualizaciones", "nodos", "aristas"])
+            for name, state in states:
+                writer.writerow([
+                    name, state["actualizaciones"],
+                    len(state["nodos"]), len(state["aristas"])
+                ])
+
+        with open("gng_evolucion_nodos.csv", "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow([
+                "estado", "id", "x", "y", "z", "visitas", "error",
+                *[f"param_{i+1}" for i in range(8)]
+            ])
+            for name, state in states:
+                for i, pos, visits, error, params in state["nodos"]:
+                    writer.writerow([
+                        name, i, *pos.tolist(), visits, error, *params.tolist()
+                    ])
+
+        with open("gng_evolucion_aristas.csv", "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["estado", "origen", "destino", "edad"])
+            for name, state in states:
+                for i, j, age in state["aristas"]:
+                    writer.writerow([name, i, j, age])
+
+        print(f" GNG guardado: {len(final_nodes)} nodos finales.")
+        print(f" Actualizaciones registradas: {gng_contador}")
+        if gng_snapshot is None:
+            print(" Aviso: no se alcanzo el umbral interno de 150.")
+        print(" Archivos de evolucion: gng_evolucion*.csv")
+
+    except Exception as e:
+        print(f" No se pudo guardar el GNG: {e}")
+
     sonifier.stop()
     pygame.quit()
     print("Done.")
+```
