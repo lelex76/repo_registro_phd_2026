@@ -53,11 +53,12 @@ sonifier.set_gesture(z_wav_state, gate=master_gain, rate=rate, gesture=gesto_20d
 dibujar_estrella(gesto_suave, z_wav_state)
 
 
-## Proyección: retroalimentación y coadaptación humano–IA
+# Proyección: retroalimentación y coadaptación humano–IA
 
 A partir de la arquitectura de TMAQT v15, la investigación doctoral pretende explorar un sistema de interacción humano–IA basado en retroalimentación recíproca, aprendizaje no supervisado en línea (online unsupervised learning) y generación sonora. Se busca que la persona no solo produzca gestos táctiles que el sistema transforma en sonido, sino que también pueda intervenir en las propuestas sonoras generadas por la IA. A su vez, el sistema podrá incorporar nuevas experiencias táctiles, modificar progresivamente su organización interna y generar nuevas respuestas. Se propone así investigar un proceso de coadaptación en el que la persona y el sistema puedan influirse mutuamente, manteniendo la persona el control sobre los materiales de partida y las condiciones y límites del aprendizaje y la generación.
 
-### Referente: jam_bot — MIT Media Lab
+## Referente:
+jam_bot — MIT Media Lab
 
 El proyecto Jordan Rudess + jam_bot: A Human-AI Musical Dialogue, desarrollado por el grupo Responsive Environments del MIT Media Lab, constituye un referente para esta proyección. jam_bot es un sistema de IA generativa diseñado para improvisar musicalmente junto a un intérprete. Escucha la interpretación humana, genera respuestas musicales en tiempo real y puede asumir distintos roles dentro de la improvisación, alternando entre acompañar al músico y proponer material propio.
 
