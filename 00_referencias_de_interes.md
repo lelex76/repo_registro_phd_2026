@@ -30,6 +30,10 @@ distintas formas de contacto, presión y desplazamiento, vinculando cuerpo, mate
 esta perspectiva, el textil ofrece un campo de experimentación para investigar interacciones físicas adaptables a 
 las personas y sus prácticas. La superficie participa así en la configuración de la experiencia y en las 
 relaciones que se establecen entre la persona y el sistema de inteligencia artificial.
+La implementación técnica de esta relación entre materialidad, gesto y sistema computacional se describe en el 
+código del sistema TMAQT v15: [`codigo.md`](./codigo.md) 
+https://github.com/lelex76/repo_registro_phd_2026/blob/main/codigo.md 
+
 
 *****
 
