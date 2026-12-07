@@ -1,4 +1,6 @@
+# Código fuente — TMAQT v15
 
+```python
 #!/usr/bin/env python3
 # ============================================================
 # TMAQT — PERFORM v15 ORIGINAL + VISUALIZADOR (VERSIÓN FINAL)
@@ -211,40 +213,29 @@ try:
 
         z_wav_state = np.tanh(z_gesto * 2.5).astype(np.float32)
         if touching:
-            # Caos más agresivo para forzar la mezcla de más WAVs
             z_wav_state += np.random.normal(0, 0.25, 3).astype(np.float32)
-        if not hasattr(sonifier, '_z_wav_last') or sonifier._z_wav_last is None: sonifier._z_wav_last = 
-z_wav_state.copy()
+        if not hasattr(sonifier, '_z_wav_last') or sonifier._z_wav_last is None: sonifier._z_wav_last = z_wav_state.copy()
         if np.linalg.norm(z_wav_state) > 0.05: sonifier._z_wav_last = z_wav_state.copy()
         else: z_wav_state = sonifier._z_wav_last.copy()
 
         gesto_suave = np.zeros(20, dtype=np.float32)
         if touching and feats_list:
             feats_avg = np.mean(feats_list, axis=0)
-            
-            # === CONSTRUCCIÓN DEL VECTOR 20D (FIEL A LA TABLA 1) ===
             gesto_20d = np.zeros(20, dtype=np.float32)
-            # 1-6: Principales
             gesto_20d[0:6] = feats_avg
-            # 7-9: Complementarias (onset, stability, a_var)
-            extra_avg = np.mean(extra_feats, axis=0) if extra_feats is not None and len(extra_feats) > 0 else 
-np.array([0.5, 0.5, 0.0], dtype=np.float32)
+            extra_avg = np.mean(extra_feats, axis=0) if extra_feats is not None and len(extra_feats) > 0 else np.array([0.5, 0.5, 0.0], dtype=np.float32)
             gesto_20d[6:9] = extra_avg
-            
-            # 10-20: Derivadas y repetidas (Exactamente como en el texto)
-            gesto_20d[9] = float(feats_avg[0])  # 10: Posición
-            gesto_20d[10] = float(feats_avg[0]) # 11: Posición
-            gesto_20d[11] = float(feats_avg[1]) # 12: Ancho
-            gesto_20d[12] = 1.0 - abs(feats_avg[0] - 0.5) * 2.0 # 13: Transformación
-            gesto_20d[13] = float(len(feats_list)) / 4.0 # 14: Cantidad contactos
-            gesto_20d[14] = 1.0 - float(feats_avg[2]) # 15: Inverso velocidad
-            gesto_20d[15] = float(feats_avg[2]) # 16: Velocidad
-            gesto_20d[16] = float(feats_avg[1]) # 17: Ancho
-            gesto_20d[17] = float(feats_avg[1]) # 18: Ancho
-            gesto_20d[18] = float(feats_avg[0]) # 19: Posición
-            gesto_20d[19] = 1.0 - abs(feats_avg[0] - 0.5) * 2.0 # 20: Transformación
-            
-            # Normalizar de [0, 1] a [-1, 1] (como dice la nota del artículo)
+            gesto_20d[9] = float(feats_avg[0])
+            gesto_20d[10] = float(feats_avg[0])
+            gesto_20d[11] = float(feats_avg[1])
+            gesto_20d[12] = 1.0 - abs(feats_avg[0] - 0.5) * 2.0
+            gesto_20d[13] = float(len(feats_list)) / 4.0
+            gesto_20d[14] = 1.0 - float(feats_avg[2])
+            gesto_20d[15] = float(feats_avg[2])
+            gesto_20d[16] = float(feats_avg[1])
+            gesto_20d[17] = float(feats_avg[1])
+            gesto_20d[18] = float(feats_avg[0])
+            gesto_20d[19] = 1.0 - abs(feats_avg[0] - 0.5) * 2.0
             gesto_20d = 2.0 * np.clip(gesto_20d, 0.0, 1.0) - 1.0
 
             global _z_gesto_prev
@@ -260,23 +251,19 @@ np.array([0.5, 0.5, 0.0], dtype=np.float32)
 
         pressure_avg = float(np.mean([f[4] for f in feats_list])) if feats_list else 0.0
         velocity_avg = float(np.mean([f[2] for f in feats_list])) if feats_list else 0.0
-        pressure_avg = min(1.0, pressure_avg + 0.8 * min(1.0, area * 4.0) + 0.5 * min(1.0, max(0.0, (n_c - 1) / 
-3.0)))
+        pressure_avg = min(1.0, pressure_avg + 0.8 * min(1.0, area * 4.0) + 0.5 * min(1.0, max(0.0, (n_c - 1) / 3.0)))
         rate = 0.6 + 0.8 * pressure_avg + 0.4 * velocity_avg
 
         gate_safe = master_gain if np.linalg.norm(z_wav_state) >= 0.05 else 0.0
-        sonifier.set_gesture(z_wav_state, gate=gate_safe, rate=rate, gesture=gesto_suave, pressure=pressure_avg, 
-velocity=velocity_avg)
+        sonifier.set_gesture(z_wav_state, gate=gate_safe, rate=rate, gesture=gesto_suave, pressure=pressure_avg, velocity=velocity_avg)
 
-        # --- VISUALIZADOR (ESTRELLA ÚNICA Y RECORRIDO) ---
         for event in pygame.event.get():
             if event.type == pygame.QUIT: raise KeyboardInterrupt
             
         screen.fill((0, 0, 8))
         width, height = screen.get_width(), screen.get_height()
         cx, cy = width // 2, height // 2
-        mr = int(min(width, height) * 0.60) # Estrella grande
-        
+        mr = int(min(width, height) * 0.60)
         rotacion = (z_wav_state[0] + z_wav_state[1]) * np.pi
         
         if touching:
